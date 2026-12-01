@@ -1,0 +1,80 @@
+﻿{
+    "Future-Proof (AV1)":  {
+                               "Video":  {
+                                             "FFmpeg":  "libsvtav1",
+                                             "Quality":  30,
+                                             "HandBrake":  "svt_av1"
+                                         },
+                               "Audio":  {
+                                             "Bitrate":  128,
+                                             "FFmpeg":  "libopus",
+                                             "Channels":  "stereo",
+                                             "HandBrake":  "opus"
+                                         }
+                           },
+    "Voice / Low Bandwidth":  {
+                                  "Video":  {
+                                                "FFmpeg":  "libx264",
+                                                "Quality":  23,
+                                                "HandBrake":  "x264"
+                                            },
+                                  "Audio":  {
+                                                "Bitrate":  64,
+                                                "FFmpeg":  "libopus",
+                                                "Channels":  "mono",
+                                                "HandBrake":  "opus"
+                                            }
+                              },
+    "High Compression (x265)":  {
+                                    "Video":  {
+                                                  "FFmpeg":  "libx265",
+                                                  "Quality":  25,
+                                                  "HandBrake":  "x265"
+                                              },
+                                    "Audio":  {
+                                                  "Bitrate":  128,
+                                                  "FFmpeg":  "aac",
+                                                  "Channels":  "stereo",
+                                                  "HandBrake":  "av_aac"
+                                              }
+                                },
+    "Music Quality":  {
+                          "Video":  {
+                                        "FFmpeg":  "libx264",
+                                        "Quality":  23,
+                                        "HandBrake":  "x264"
+                                    },
+                          "Audio":  {
+                                        "Bitrate":  256,
+                                        "FFmpeg":  "aac",
+                                        "Channels":  "stereo",
+                                        "HandBrake":  "av_aac"
+                                    }
+                      },
+    "GPU Accelerated (NVIDIA H.264)":  {
+                                           "Video":  {
+                                                         "FFmpeg":  "h264_nvenc",
+                                                         "Quality":  23,
+                                                         "HandBrake":  "nvenc_h264"
+                                                     },
+                                           "Audio":  {
+                                                         "Bitrate":  128,
+                                                         "FFmpeg":  "aac",
+                                                         "Channels":  "stereo",
+                                                         "HandBrake":  "av_aac"
+                                                     }
+                                       },
+    "Fast + Compatible":  {
+                              "Video":  {
+                                            "FFmpeg":  "libx264",
+                                            "Quality":  23,
+                                            "HandBrake":  "x264"
+                                        },
+                              "Audio":  {
+                                            "Bitrate":  128,
+                                            "FFmpeg":  "aac",
+                                            "Channels":  "stereo",
+                                            "HandBrake":  "av_aac"
+                                        }
+                          }
+}

@@ -1,0 +1,19 @@
+{
+    "TabloDBpath":  "D:\\Desktop\\Tablo\\Tablo.db",
+    "FFmpegPath":  "C:\\ffmpeg\\bin\\ffmpeg.exe",
+    "MCEBuddyCLI":  "C:\\Program Files\\MCEBuddy2x\\MCEBuddy.UserCLI.exe",
+    "MCEBuddyConf":  "C:\\Program Files\\MCEBuddy2x\\config\\mcebuddy.conf",
+    "HandBrakeCLI":  "C:\\Program Files\\HandBrake\\HandBrakeCLI.exe",
+    "MCEBuddyTask":  1,
+    "TempMp4Dir":  "D:\\Desktop\\Tablo\\Xmenu\\data\\MCEbuddyInQueue",
+    "SEGvideoDir":  "D:\\Desktop\\Tablo\\rec1",
+    "VideoDir":  "D:\\Desktop\\Tablo\\rec",
+    "Destination":  "\\\\HPDESKTOP\\Videos\\Videos\\mcebuddy_converted",
+    "VideoQuality":  "28",
+    "ProfileName":  "GPU Accelerated (NVIDIA H.264)",
+    "RunMode":  "fallback",
+    "MaxJobs":  3,
+    "MinSize":  null,
+    "AudioOverride":  "Stereo AAC",
+    "Preset":  "Medium"
+}
