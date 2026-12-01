@@ -25,7 +25,16 @@ function Get-FFmpegArguments {
 
             "{VIDEO_ENCODER}"  { $VideoEncoder }
 
-            "{CRF}"            { $VideoQuality }
+            "{VIDEO_QUALITY}" {
+		if ($VideoEncoder -match "nvenc") {
+		    "-cq"
+		    "$VideoQuality"
+		}
+		else {
+		    "-crf"
+		    "$VideoQuality"
+		}
+	    }
 
             "{AUDIO_ENCODER}"  { $AudioEncoder }
 

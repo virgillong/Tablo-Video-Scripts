@@ -14,9 +14,10 @@
 # -----------------------------
 Add-Type -AssemblyName 'System.Windows.Forms'
 Add-Type -AssemblyName 'System.Drawing'
-
 Import-Module Microsoft.PowerShell.ThreadJob
 
+$debug = "True"
+$debugVerbose = "True"
 # [System.Windows.Forms.Application]::EnableVisualStyles()
 
 # Default path fallback for rootDir
@@ -356,17 +357,150 @@ function Restore-MCEBuddyOutputName {
     return "$base$ext"
 }
 
+# ------------------------------------------------------------------------
+# ConvertTo-Hashtable 
+# =========================================================================
+function ConvertTo-Hashtable {
+    param($Object)
 
-# =========================================================================
-# =========================================================================
-# =========================================================================
-# =========================================================================
+    if ($null -eq $Object) {
+        return $null
+    }
+
+    if ($Object -is [System.Management.Automation.PSCustomObject]) {
+
+        $hash = @{}
+
+        foreach ($property in $Object.PSObject.Properties) {
+            $hash[$property.Name] = ConvertTo-Hashtable $property.Value
+        }
+
+        return $hash
+    }
+
+    if ($Object -is [array]) {
+        return ,@($Object | ForEach-Object {
+            ConvertTo-Hashtable $_
+        })
+    }
+
+    return $Object
+}
 
 
+
+# ------------------------------------------------------------------------
+#  Update-EncoderPresets
+# ========================================================================
+
+function Update-EncoderPresets {
+
+    # Get selected profile and encoder application
+    $profileName = [string]$comboProfile.SelectedItem
+    $encoderType = "FFmpeg"
+
+    if ([string]::IsNullOrWhiteSpace($profileName)) { return }
+    if ([string]::IsNullOrWhiteSpace($encoderType)) { return }
+
+    # Get video settings
+    $videoSettings = $profiles[$profileName].Video
+
+    if ($null -eq $videoSettings) { return }
+
+    # Get encoder name directly from JSON
+    $encoder = [string]$videoSettings[$encoderType]
+
+    # Get saved quality
+    $savedPreset = [string]$DefaultPresetValue
+
+    # Write-Host "--------------------------------"
+    # Write-Host "Profile: $profileName"
+    # Write-Host "Application: $encoderType"
+    # Write-Host "Encoder: $encoder"
+
+    # Choose preset collection
+    switch -Wildcard ($Encoder) {
+        "*svtav1*" {
+	    $presetList = $av1Presets
+	    # Write-Host "Preset collection: AV1"
+	}
+
+        "*nvenc*" {
+	    $presetList = $nvencPresets
+	    # Write-Host "Preset collection: nvenc"
+        }
+
+        default {
+	    $presetList = $presets
+	    # Write-Host "Preset collection: x264/x265"
+	}
+    }
+
+    # Clear ComboBox
+    $comboBoxPreset.Items.Clear()
+
+    # Populate preset options
+    foreach ($presetName in $presetList.Keys) {
+        [void]$comboBoxPreset.Items.Add($presetName)
+    }
+
+    # Find matching preset
+    $matchingPreset = $presetList.GetEnumerator() |
+        Where-Object { $_.Value -eq $savedPreset } |
+        Select-Object -First 1
+
+    if ($null -ne $matchingPreset) {
+        $comboBoxPreset.SelectedItem = $matchingPreset.Key
+    }
+    elseif ($encoder -match 'svt.?av1') {
+        $comboBoxPreset.SelectedItem = "Balanced"
+    }
+    elseif ($encoder -match 'nvenc') {
+	$comboBoxPreset.SelectedItem = "Medium"
+    }
+    else {
+        $comboBoxPreset.SelectedItem = "Medium (Default)"
+    }
+
+    # Write-Host "Selected preset: $($comboBoxPreset.SelectedItem)"
+}
+
+# ------------------------------------------------------------------------
+# display encoding parameters
+# ========================================================================
+
+function DisplayEncoding{
+    param($profiles)
+
+    Write-Host "`n========== Encoding Profiles ==========" -ForegroundColor Cyan
+    foreach ($profileName in $profiles.Keys) {
+	$profile = $profiles[$profileName]
+     Write-Host "`n$profileName" -ForegroundColor Yellow
+	Write-Host ("  Video:    FFmpeg={0,-12} HandBrake={1,-12} Quality={2}" -f `
+	    $profile.Video.FFmpeg,
+	    $profile.Video.HandBrake,
+	    $profile.Video.Quality)
+	Write-Host ("  Audio:    FFmpeg={0,-12} HandBrake={1,-12} Bitrate={2}k" -f `
+	    $profile.Audio.FFmpeg,
+	    $profile.Audio.HandBrake,
+	    $profile.Audio.Bitrate)
+    }
+    Write-Host "`n======================================`n" -ForegroundColor Cyan
+
+}
+# ------------------------------------------------------------------------
+# ------------------------------------------------------------------------
+
+
+
+# Set file locations
 $themeFile = Join-Path $rootDir "data\theme.txt"
+$profilesFile = Join-Path $rootDir "data\encodingProfiles.json"
+
 $currentMode = Import-ThemeState -themeFile $themeFile
 $global:encoder = "FFmpeg"
 $global:tempFilesWaiting = 0
+$profilesFile = Join-Path $rootDir "data\encodingProfiles.json"
 
 $DefaultRunMode         = "fallback"
 
@@ -379,87 +513,20 @@ if ([string]::IsNullOrWhiteSpace($DefaultVideoDir)) {
     $DefaultVideoDir = "D:\Desktop\Tablo\rec" 
 }   
 
-# --- Encoding Profiles ---
-$profiles = @{
-    "Fast + Compatible" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-        }
-    }
-
-    "High Compression (x265)" = @{
-        Video = @{
-            FFmpeg    = "libx265"
-            HandBrake = "x265"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-        }
-    }
-
-    "Music Quality" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 256
-        }
-    }
-
-    "Voice / Low Bandwidth" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "libopus"
-            HandBrake = "opus"
-            Bitrate   = 64
-        }
-    }
-
-    "Future-Proof (AV1)" = @{
-        Video = @{
-            FFmpeg    = "svtav1"
-            HandBrake = "svt_av1"
-            Quality   = 35
-    }
-        Audio = @{
-            FFmpeg    = "libopus"
-            HandBrake = "opus"
-            Bitrate   = 128
-        }
-    }
-
-    "GPU Accelerated (NVIDIA H.264)" = @{
-        Video = @{
-            FFmpeg    = "h264_nvenc"
-            HandBrake = "nvenc_h264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-}
-    }
+# Load JSON
+$json = Get-Content -Path $profilesFile -Raw
+if ([string]::IsNullOrWhiteSpace($json)) {
+    Write-Host "ERROR: JSON file is empty!" -ForegroundColor Red
+    return
 }
 
+# Convert JSON to PowerShell object
+$jsonObject = $json | ConvertFrom-Json
+
+# Convert to hashtable
+$profiles = ConvertTo-Hashtable $jsonObject
+
+ # DisplayEncoding  $profiles
 
 # 1 = Mono
 # 2 = Stereo
@@ -487,8 +554,9 @@ $audioOverride = @{
         Bitrate = 96
     }
 
-    "None" = @{}
+    "None" = @{
     }
+}
 
 
 $presets = [ordered]@{
@@ -503,11 +571,30 @@ $presets = [ordered]@{
     "Very Slow (Best Compression)" = "veryslow"
 }
 
+# SVT-AV1 presets
+$av1Presets = [ordered]@{
+    "Very Fast"       = "13"
+    "Fast"            = "10"
+    "Medium"          = "8"
+    "Balanced"        = "6"
+    "Slow"            = "4"
+    "Very Slow"       = "2"
+    "Slowest"         = "0"
+}
+
+# NVIDIA NVENC presets
+$nvencPresets = [ordered]@{
+    "Fast"       = "p1"
+    "Faster"     = "p2"
+    "Balanced"   = "p4"
+    "Medium"     = "p5"
+    "Slow"       = "p6"
+    "Very Slow"  = "p7"
+}
 # ------------------------------------------------------------------------
 # Update-TaskInfo
 # =========================================================================
 function Update-TaskInfo {
-
     param(
         $selectedTask
     )
@@ -750,7 +837,7 @@ $top = (11*$spacing) + $topstrt
 # ===============================================================
 
 $CheckboxEnc, $label = Add-InputRow $form "" $top "checkbox"
-$CheckboxEnc.text = "FFmpeg Encoding Parameters  "
+$CheckboxEnc.text = "Encoding Parameters  "
 
 $CheckboxEnc.Appearance = [System.Windows.Forms.Appearance]::Button
 # $CheckboxEnc.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
@@ -813,8 +900,8 @@ $topgrp = (1*$spacing) + $topstrtgrp
 $comboBoxPreset , $labelPreset  = Add-InputRow $form  "Encoder Preset:"   $topgrp "combobox"
 $comboBoxPreset.Left = $global:labelLeft + $labelPreset.Width
 $comboBoxPreset.Size = New-Object System.Drawing.Size(230,30)
-$comboBoxPreset.Items.AddRange([string[]]$presets.Keys)
-$comboBoxPreset.SelectedItem = $DefaultPresetValue
+# $comboBoxPreset.Items.AddRange([string[]]$presets.Keys)
+# $comboBoxPreset.SelectedItem = $DefaultPresetValue
 
 # Label audio override
 $comboBoxAudio , $labelAudio  = Add-InputRow $form  "Audio Override:"   $topgrp "combobox"
@@ -1018,6 +1105,15 @@ $btnApply.Add_Click({
     }
 
 })
+# Update preset list when profile or encoder changes
+$comboProfile.Add_SelectedIndexChanged({
+    Update-EncoderPresets
+})
+
+# Initialize preset list
+Update-EncoderPresets
+
+
 
 # ----------------------
 # Button Cancel Event
@@ -1105,7 +1201,6 @@ $btnStart.Add_Click({
 	if ($task.Enabled -ne $item.Checked) {
 	    $changes++
 	}
-
     }
 
     if ($changes -gt 0) {
@@ -1113,87 +1208,72 @@ $btnStart.Add_Click({
 	return
     }
 
-   
-
-    
-    # $names = $enabledTasks.Name -join ", "
-    # Show-Alert -Title "Processing" -Message "Starting with MCEBuddy task(s):`n$names"
-    
-
     # --- Read inputs directly from GUI ---
     $videoDir			    = $textboxVideoDir.Text.Trim()
-    $global:videoQuality	    = $comboVidQual.SelectedItem.ToString().Trim()
     $global:maxTempFilesWaiting	    = [int]$textboxMaxJobs.Text 
     $global:runMode		    = $runModeDisplayMap[$comboBoxRunMode.Text]
-    
-
-    # if ($listViewTasks.SelectedItems.Count -eq 0) {
-    #	Show-Alert "No MCEBuddy task has been selected."
-    #	return
-    # }
-
     $global:selectedMCEBuddyTask = $listViewTasks.SelectedItems[0].Tag
-
-   # if ($global:selectedMCEBuddyTask.FileSelection -eq "*.mp4") {
-   #	Show-Alert "Warning: This task accepts every MP4 file."
-   # }
-
-   # if ($null -eq $global:selectedMCEBuddyTask) {
-   #	Show-Alert "No MCEBuddy task has been selected."
-   #	return
-   # }
-
-   # if (-not $global:selectedMCEBuddyTask.Enabled) {
-   #	Show-Alert "Error: This task is not enabled in MCEBuddy."
-   #	return
-  #  }
-
-   # if ([string]::IsNullOrWhiteSpace($global:selectedMCEBuddyTask.FileSelection)) {
-   #	$msg = "Warning: This task has no FileSelection filter set and will accept all requests. "
-   #	$msg += " Manage tasks accepting requests by enabling the task accepting requests and disabling othres. "
-   #	Show-Alert $msg
-  #  }
 
     # Get Encoding Profile delected
     $global:selectedEncodingProfile = $comboProfile.SelectedItem
     $global:encodingProfile = $profiles[$global:selectedEncodingProfile]
+    Write-Host Encoding Profile:    $global:selectedEncodingProfile
+    switch ($global:encoder) {
+	"Handbrake" {
+	    Write-Host Video:	    $global:encodingProfile.Video.HandBrake
+	    Write-Host Audio:	    $global:encodingProfile.Audio.HandBrake
+	}	
+	"FFmpeg" {
+	    Write-Host Video:	    $global:encodingProfile.Video.FFmpeg
+	    Write-Host Audio:	    $global:encodingProfile.Audio.FFmpeg
+	}
+    }	
+    Write-Host Encoder Bitrate:		$global:encodingProfile.Audio.Bitrate
+    Write-Host Encoder Video Quality:	$global:encodingProfile.Video.Quality
+
+    # Get video override selected
+    $global:videoQuality	    = $comboVidQual.SelectedItem.ToString().Trim()
+    Write-Host Video Quality override:	 $global:videoQuality
 
     # Get audio override selected
     $global:selectedAudioProfile = $comboBoxAudio.SelectedItem
     $global:audioProfile =$audioOverride[$global:selectedAudioProfile]
 
-    # Get preset selected
-    $global:selectedPresetValue = $presets[$comboBoxPreset.SelectedItem]
-
-    Write-Host "Using Encoder: $global:encoder "
-    Write-Host Selected Encoding Profile: $global:selectedEncodingProfile
-    switch ($encoder) {
+    Write-Host Selected Audio Override:		$global:selectedAudioProfile
+    if ($selectedAudioProfile -ne "None") {
+	switch ($global:encoder) {
 	"Handbrake" {
-	    Write-Host Video: $global:encodingProfile.Video.HandBrake
-	    Write-Host Audio: $global:encodingProfile.Audio.HandBrake
+		Write-Host Audio Override value:	$global:audioProfile.HandBrake
 	}	
 	"FFmpeg" {
-	    Write-Host Video: $global:encodingProfile.Video.FFmpeg
-	    Write-Host Audio: $global:encodingProfile.Audio.FFmpeg
+		Write-Host   Audio Override value:	$global:audioProfile.FFmpeg
 	}
     }	
-    Write-Host Encoder Bitrate: $global:encodingProfile.Audio.Bitrate
-    Write-Host Encoder Video Quality: $global:encodingProfile.Video.Quality
-    Write-Host Selected Audio Override Profile: $global:selectedAudioProfile
-    if ($selectedAudioProfile -ne "None") {
-	switch ($encoder) {
-	    "Handbrake" {
-		Write-Host Override Audio: $global:audioProfile.HandBrake
+	Write-Host  Audio Override Channels:    $global:audioProfile.Channels
+	Write-Host  Audio Override Bitrate:	    $global:audioProfile.Bitrate
 	    }
-	    "FFmpeg" {
-		Write-Host  Override Audio: $global:audioProfile.FFmpeg
+
+    # Get preset selected
+    # Choose preset collection
+
+     $videoSettings = $profiles[$global:selectedEncodingProfile].Video
+
+     $videnc = [string]$videoSettings[$global:encoder]
+
+    if ($videnc -match 'svt.?av1') {
+        $presetList = $av1Presets
 	    }
+    elseif ($videnc -match 'nvenc') {
+	$presetList = $nvencPresets
 	}	
+    else {
+        $presetList = $presets
     }
+
+    $global:selectedPresetValue = $presetList[$comboBoxPreset.SelectedItem]
+    write-host "PresetValue:	    $global:selectedPresetValue"
     Write-Host $global:runMode
-    Write-Host  "Override Audio Channels: $global:audioProfile.Channels"
-    Write-Host  Override Audio Bitrate: $global:audioProfile.Bitrate
-    Write-Host "Preset:  $global:selectedPresetValue"
+   
 
     # --- Validation ---
     if ([string]::IsNullOrWhiteSpace($videoDir) -or -not (Test-Path $videoDir)) {
@@ -1272,7 +1352,9 @@ $btnStart.Add_Click({
 	    $mcebuddyCLI,
 	    $selectedMCEBuddyTask,
 	    $CancelToken,
-	    $rootDir
+	    $rootDir,
+	    $debug,
+	    $debugVerbose
         )
 
 	# ------------------------------------------------------------------------
@@ -1362,6 +1444,20 @@ $btnStart.Add_Click({
 
 	    # Output file for ffmpeg to be passed to mcebuddy as input file
 	    $outputFile = Join-Path $tempMp4Dir $fileName
+
+	    # Skip files that already exist
+	    # if (Test-Path $outputFile) {
+	    #	Write-Host "$outputFile exists, no action will be performed"
+	    #	$form.Invoke([Action]{
+	    #	    $item = $global:itemMap[$folderName]
+	    #	    if ($null -ne $item) {
+	    #		$item.SubItems[2].Text = "Skipped"
+	    #		$item.SubItems[3].Text = "Existing file"
+	    #		$item.SubItems[4].Text = "Already exists"
+	    #	    }
+	    #	})
+	    #	continue
+	    # }
 
 	    # Add row to ListView (UI thread)
 	    $formRef.Invoke([Action]{
@@ -1470,8 +1566,13 @@ $btnStart.Add_Click({
 		}	
 	    }
 
-	    "DEBUG: Encoders ->  selectedEncodingProfile=$selectedEncodingProfile, SelectedAudioProfile=$selectedAudioProfile, Video=$videoEncoder, Audio=$audioEncoder, Bitrate=${audioBitrate}k, CRF=$videoQuality" |
-		Out-File -FilePath $logFile -Append
+	    if ($debug) {
+		  "DEBUG: Encoders -> Video=$videoEncoder, Audio=$audioEncoder, `
+			audioChannel=$audioChannels, audioBitrate=$audioBitrate, `
+			preset =  $selectedPresetValue Bitrate=${audioBitrate}k, `
+			CRF=$videoQuality" |
+		    Out-File -FilePath $logFile -Append
+		} 
 	    
 	    #------------------------------------------------
 	    # FFmpeg COPY 
@@ -1510,17 +1611,19 @@ $btnStart.Add_Click({
 		-AudioBitrate $audioBitrate `
 		-AudioChannels $audioChannels `
 		-Preset $selectedPresetValue 
-
-	    "DEBUG: Remux -> args=$args" |
-		Out-File -FilePath $logFile -Append
-
-	   
+	    if ($debug) {
+		"DEBUG: profile=$vidProfile args=$args" |
+		    Out-File -FilePath $logFile -Append
+	    }
 	   
 	    # $ffmpeg = Start-Process -FilePath ffmpeg -ArgumentList $ffmpegArgs -NoNewWindow -Wait -PassThru 2>&1
 	    $exitCode = $LASTEXITCODE
 	    # this code allows for log files to be produced
-	    $ffmpegOutput | Out-File -FilePath $logFile -Encoding UTF8 -Append	    
-	    
+	   	    
+	    if ($debugVerbose) {
+		$ffmpegOutput | Out-File -FilePath $logFile -Append
+	    }
+
 	    try {
 		# --- FAST CONCAT ---
 		$ffmpegOutput = & $encoderPath @args 2>&1 
@@ -1601,12 +1704,16 @@ $btnStart.Add_Click({
 		    -AudioBitrate $audioBitrate `
 		    -AudioChannels $audioChannels `
 		    -Preset $selectedPresetValue 
-		    
-
-		"DEBUG: ReEncode -> args=$args" |
+		if ($debug) {
+		    "DEBUG: profile=$vidProfile args=$args" |
 		    Out-File -FilePath $logFile -Append
+		}
+		
 		$ffmpegOutput = & $encoderPath @args 2>&1 
-		$ffmpegOutput | Out-File -FilePath $logFile -Append
+
+		if ($debugVerbose) {
+		    $ffmpegOutput | Out-File -FilePath $logFile -Append
+		}
 
 		$exitCode = $LASTEXITCODE
 	
@@ -1629,8 +1736,6 @@ $btnStart.Add_Click({
 				$row.SubItems[3].Text = "Failed"
 				$tempPath = $row.SubItems[1].Text
 
-				"DEBUG: tempPath -> $tempPath" |
-				    Out-File -FilePath $logFile -Append
 				 if (Test-Path $tempPath) {
 				    Remove-Item $tempPath -Force
 				 }
@@ -1667,9 +1772,11 @@ $btnStart.Add_Click({
 		break
 	    }
 	   
-
-	    "DEBUG: MCEbuddy -> inputfile = $outputFile" |
+	    if ($debug) {
+		"DEBUG: MCEbuddy -> inputfile = $outputFile" |
 		    Out-File -FilePath $logFile -Append
+	    }
+	    
 
             try {
 		#call MCEbuddyCli using $outputFile created by FFmpeg as input
@@ -1719,7 +1826,9 @@ $btnStart.Add_Click({
 		    $global:mcebuddyCLI,
 		    $global:selectedMCEBuddyTask,
 		    $global:CancelToken,
-		    $rootDir
+		    $rootDir,
+		    $debug,
+		    $debugVerbose
 
 }) # buttonStart
 

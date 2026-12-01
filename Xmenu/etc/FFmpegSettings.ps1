@@ -1,4 +1,4 @@
-﻿@{
+@{
 
     ##################################################################
     # Re-encode a single media file.
@@ -32,20 +32,25 @@
     # video and audio encoding settings.
     ##################################################################
     #  $ffmpegArgsEncode
+    # "-fflags","+genpts","-reset_timestamps","1",
+	
 
     Encode = @(
+	"-hide_banner",
 	"-loglevel","error",
-	"-hide_banner","-y",
+	"-y",
+	"-fflags","+genpts",
 	"-i","{INPUT}",
-	"-fflags","+genpts","-reset_timestamps","1",
 	"-c:v","{VIDEO_ENCODER}",
-	"-preset", "{PRESET}",
-	"-crf","{CRF}",
+	"-preset","{PRESET}",
+	"{VIDEO_QUALITY}",
 	"-c:a","{AUDIO_ENCODER}",
 	"-b:a","{AUDIO_BITRATE_K}",
 	"{AUDIO_CHANNELS}",
+	"-movflags","+faststart",
 	"{OUTPUT}"
     )
+
     ##################################################################
     # -f concat → The input is a concat list file, not a media file.
     # -safe 0 → Allow absolute paths in the list file.
@@ -61,8 +66,7 @@
 	"-loglevel","error",
 	"-hide_banner","-y",
 	"-f","concat","-safe","0",
-	"-fflags","+genpts+discardcorrupt",   # Rebuilds timelines and discards packet scraps
-	"-async","1",                        # Synchronizes audio start with video start
+	"-fflags","+genpts+discardcorrupt",   # Rebuilds timelines and discards packet scraps                     # Synchronizes audio start with video start
 	"-i","{INPUT}",
 	"-c","copy",
 	"{OUTPUT}"
@@ -73,11 +77,16 @@
     #  That includes: video,audio,subtitles,attachments,chapters,metadata,streams
 
     Copy = @(
+	"-hide_banner",
 	"-loglevel","error",
-	"-hide_banner","-y",
+	"-y",
 	"-i","{INPUT}",
-	"-map","0",
+	"-map","0:v?",
+	"-map","0:a?",
+	"-map_metadata","0",
+	"-map_chapters","0",
 	"-c","copy",
+	"-movflags","+faststart",
 	"{OUTPUT}"
     )
 
@@ -134,23 +143,23 @@ ConcatEncode = @(
 	"-f","concat",
 	"-safe","0",
 	"-i","{INPUT}",
-	"-reset_timestamps","1",              # Apply resetting to the encoding chain
 	"-c:v","{VIDEO_ENCODER}",
 	"-preset", "{PRESET}",
-	"-crf","{CRF}",
+	"{VIDEO_QUALITY}",
 	"-c:a","{AUDIO_ENCODER}",
 	"-b:a","{AUDIO_BITRATE_K}",
 	"{AUDIO_CHANNELS}",
+	"-movflags","+faststart",
 	"{OUTPUT}"
     )
 
-# Option		     Meaning
-# -e		    Video encoder, such as x264 or x265.
-# --encoder-preset  Adjust video encoding settings for a particular speed/efficiency tradeoff
-# -q		    Constant quality value.
-# -E		    Audio encoder, such as aac.
-# -B		    Audio bitrate in kbps.
-# {MIXDOWN}	    Optional mixdown argument.
+    # Option		     Meaning
+    # -e		    Video encoder, such as x264 or x265.
+    # --encoder-preset  Adjust video encoding settings for a particular speed/efficiency tradeoff
+    # -q		    Constant quality value.
+    # -E		    Audio encoder, such as aac.
+    # -B		    Audio bitrate in kbps.
+    # {MIXDOWN}	    Optional mixdown argument.
 
     HandBrake = @(
 	"--input", "{INPUT}",

@@ -1,16 +1,7 @@
-﻿param(
-    [string]$Encoder
-)
-
 Add-Type -AssemblyName 'System.Windows.Forms'
 Add-Type -AssemblyName 'System.Drawing'
 Import-Module Microsoft.PowerShell.ThreadJob
 
-if (-not $Encoder) {
-    $global:encoder = "FFmpeg"
-} else {
-    $global:encoder = $Encoder
-}
 
 # Default path fallback for rootDir
 if (-not $env:rootDir) {
@@ -77,130 +68,6 @@ if ([string]::IsNullOrWhiteSpace($DefaultVideoDir)) {
 #	$DefaultVideoQuality = "23"
 #   }   
 
-# --- Encoding Profiles ---
-$profiles = @{
-    "Fast + Compatible" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-        }
-    }
-
-    "High Compression (x265)" = @{
-        Video = @{
-            FFmpeg    = "libx265"
-            HandBrake = "x265"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-        }
-    }
-
-    "Music Quality" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 256
-        }
-    }
-
-    "Voice / Low Bandwidth" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "libopus"
-            HandBrake = "opus"
-            Bitrate   = 64
-        }
-    }
-
-    "Future-Proof (AV1)" = @{
-        Video = @{
-            FFmpeg    = "svtav1"
-            HandBrake = "svt_av1"
-            Quality   = 35
-    }
-        Audio = @{
-            FFmpeg    = "libopus"
-            HandBrake = "opus"
-            Bitrate   = 128
-        }
-    }
-
-    "GPU Accelerated (NVIDIA H.264)" = @{
-        Video = @{
-            FFmpeg    = "h264_nvenc"
-            HandBrake = "nvenc_h264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-}
-    }
-}
-
-
-# 1 = Mono
-# 2 = Stereo
-# 6 = 5.1
-# 8 = 7.1
-
-$audioOverride = @{
-    "Stereo AAC" = @{
-        FFmpeg = "aac"
-        HandBrake = "av_aac"
-        Channels = 2
-        Bitrate = 128
-    }
-    
-    "Surround Sound ac3" = @{
-        FFmpeg = "ac3"
-        HandBrake = "ac3"
-        Bitrate = 448
-    }
-
-    "Stereo Opus" = @{
-        FFmpeg = "libopus"
-        HandBrake = "opus"
-        Channels = 2
-        Bitrate = 96
-    }
-
-    "None" = @{}
-    }
-
-
-$presets = [ordered]@{
-    "Ultrafast" = "ultrafast"
-    "Super Fast" = "superfast"
-    "Very Fast" = "veryfast"
-    "Faster" = "faster"
-    "Fast" = "fast"
-    "Medium (Default)" = "medium"
-    "Slow (Recommended)" = "slow"
-    "Slower" = "slower"
-    "Very Slow (Best Compression)" = "veryslow"
-}
-
 $formHght = 850
 $formWidth = 1200
 $listViewHght = 320
@@ -208,7 +75,7 @@ $listViewHght = 320
 # --- Form ---
 $form = New-Object System.Windows.Forms.Form
 $form.Font = $global:FontRegular
-$form.Text = "mkv → mp4 using ffmpeg copy"
+$form.Text = "mkv -> mp4 using ffmpeg copy"
 $form.Size = New-Object System.Drawing.Size($formWidth,$formHght)
 $form.StartPosition = "CenterScreen"
 Set-FormTheme -Form $form -Mode $currentMode
@@ -444,8 +311,8 @@ $btnStart.Add_Click({
             $form.Invoke([Action]{
                 $item = $listView.Items.Add($vidfilename)   #Folder
 		[void]$item.SubItems.Add($outputFile)	    # Destination
-		[void]$item.SubItems.Add("—")	    # Encode status   
-                [void]$item.SubItems.Add("—")		    # Final status
+		[void]$item.SubItems.Add("-")	    # Encode status   
+                [void]$item.SubItems.Add("-")		    # Final status
                 $global:itemMap[$vidfilename] = $item
             })
 
@@ -464,7 +331,7 @@ $btnStart.Add_Click({
 		     $rootDir
 	    )
 		$fastStatus     = "Queued"
-		$status         = "—"
+		$status         = "-"
                 $mode   = "fast"
 		$log = @()
 
@@ -477,7 +344,7 @@ $btnStart.Add_Click({
 		Write-Output ([PSCustomObject]@{
 		    Folder        = $vidfilename
 		    FastStatus    = "Running..."
-		    FinalStatus   = "—"
+		    FinalStatus   = "-"
 		})
 
 		$FFmpegFunctions = Join-Path $rootDir "etc\FFmpegFunctions.ps1"

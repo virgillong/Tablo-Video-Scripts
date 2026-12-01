@@ -1,16 +1,9 @@
-﻿param(
-    [string]$Encoder
-)
-
-Add-Type -AssemblyName 'System.Windows.Forms'
+﻿Add-Type -AssemblyName 'System.Windows.Forms'
 Add-Type -AssemblyName 'System.Drawing'
 Import-Module Microsoft.PowerShell.ThreadJob
 
-if (-not $Encoder) {
-    $global:encoder = "FFmpeg"
-} else {
-    $global:encoder = $Encoder
-}
+$debug = "True"
+$debugVerbose = "True"
 
 # Default path fallback for rootDir
 if (-not $env:rootDir) {
@@ -27,7 +20,6 @@ Import-Module (Join-Path $rootDir "etc\includes\addinputrow.psm1") -Force
 # Convert-ToBytes
 # Converts user input like 400MB or 2GB into bytes
 # =========================================================================
-
 function Convert-ToBytes($sizeStr) {
     if ($sizeStr -match '^\d+$') {
         return [int64]$sizeStr
@@ -43,11 +35,145 @@ function Convert-ToBytes($sizeStr) {
     }
 }
 
+# ------------------------------------------------------------------------
+# ConvertTo-Hashtable 
+# =========================================================================
+function ConvertTo-Hashtable {
+    param($Object)
+
+    if ($null -eq $Object) {
+        return $null
+    }
+
+    if ($Object -is [System.Management.Automation.PSCustomObject]) {
+
+        $hash = @{}
+
+        foreach ($property in $Object.PSObject.Properties) {
+            $hash[$property.Name] = ConvertTo-Hashtable $property.Value
+        }
+
+        return $hash
+    }
+
+    if ($Object -is [array]) {
+        return ,@($Object | ForEach-Object {
+            ConvertTo-Hashtable $_
+        })
+    }
+
+    return $Object
+}
+
+# ------------------------------------------------------------------------
+#  Update-EncoderPresets
+# ========================================================================
+
+function Update-EncoderPresets {
+
+    # Get selected profile and encoder application
+    $profileName = [string]$comboProfile.SelectedItem
+    $encoderType = [string]$comboBoxUsing.SelectedItem
+
+    if ([string]::IsNullOrWhiteSpace($profileName)) { return }
+    if ([string]::IsNullOrWhiteSpace($encoderType)) { return }
+
+    # Get video settings
+    $videoSettings = $profiles[$profileName].Video
+
+    if ($null -eq $videoSettings) { return }
+
+    # Get encoder name directly from JSON
+    $encoder = [string]$videoSettings[$encoderType]
+
+    # Get saved quality
+    $savedPreset = [string]$DefaultPresetValue
+
+    # Write-Host "--------------------------------"
+    # Write-Host "Profile: $profileName"
+    # Write-Host "Application: $encoderType"
+    # Write-Host "Encoder: $encoder"
+
+    # Choose preset collection
+    switch -Wildcard ($Encoder) {
+        "*svtav1*" {
+	    $presetList = $av1Presets
+	    # Write-Host "Preset collection: AV1"
+	}
+
+        "*nvenc*" {
+	    $presetList = $nvencPresets
+	    # Write-Host "Preset collection: nvenc"
+        }
+
+        default {
+	    $presetList = $presets
+	    # Write-Host "Preset collection: x264/x265"
+	}
+    }
+
+    # Clear ComboBox
+    $comboBoxPreset.Items.Clear()
+
+    # Populate preset options
+    foreach ($presetName in $presetList.Keys) {
+        [void]$comboBoxPreset.Items.Add($presetName)
+    }
+
+    # Find matching preset
+    $matchingPreset = $presetList.GetEnumerator() |
+        Where-Object { $_.Value -eq $savedPreset } |
+        Select-Object -First 1
+
+    if ($null -ne $matchingPreset) {
+        $comboBoxPreset.SelectedItem = $matchingPreset.Key
+    }
+    elseif ($encoder -match 'svt.?av1') {
+        $comboBoxPreset.SelectedItem = "Balanced"
+    }
+    elseif ($encoder -match 'nvenc') {
+	$comboBoxPreset.SelectedItem = "Medium"
+    }
+    else {
+        $comboBoxPreset.SelectedItem = "Medium (Default)"
+    }
+
+    # Write-Host "Selected preset: $($comboBoxPreset.SelectedItem)"
+}
+
+# ------------------------------------------------------------------------
+# display encoding parameters
+# ========================================================================
+
+function DisplayEncoding{
+    param($profiles)
+
+    Write-Host "`n========== Encoding Profiles ==========" -ForegroundColor Cyan
+    foreach ($profileName in $profiles.Keys) {
+	$profile = $profiles[$profileName]
+     Write-Host "`n$profileName" -ForegroundColor Yellow
+	Write-Host ("  Video:    FFmpeg={0,-12} HandBrake={1,-12} Quality={2}" -f `
+	    $profile.Video.FFmpeg,
+	    $profile.Video.HandBrake,
+	    $profile.Video.Quality)
+	Write-Host ("  Audio:    FFmpeg={0,-12} HandBrake={1,-12} Bitrate={2}k" -f `
+	    $profile.Audio.FFmpeg,
+	    $profile.Audio.HandBrake,
+	    $profile.Audio.Bitrate)
+    }
+    Write-Host "`n======================================`n" -ForegroundColor Cyan
+
+}
+# ------------------------------------------------------------------------
+# ------------------------------------------------------------------------
+
+
+
+# Set file locations
 $themeFile = Join-Path $rootDir "data\theme.txt"
+$profilesFile = Join-Path $rootDir "data\encodingProfiles.json"
+
 $currentMode = Import-ThemeState -themeFile $themeFile
-$global:CancelProcessing = $false
-$global:tempFilesWaiting = 0
-$global:maxTempFilesWaiting = 3 
 
 $settings = Import-Settings
 
@@ -79,87 +205,21 @@ if ([string]::IsNullOrWhiteSpace($DefaultVideoDir)) {
 #	$DefaultVideoQuality = "23"
 #    }   
 
-# --- Encoding Profiles ---
-$profiles = @{
-    "Fast + Compatible" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-        }
-    }
+# Load JSON
+$json = Get-Content -Path $profilesFile -Raw
 
-    "High Compression (x265)" = @{
-        Video = @{
-            FFmpeg    = "libx265"
-            HandBrake = "x265"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-        }
-    }
-
-    "Music Quality" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 256
-        }
-    }
-
-    "Voice / Low Bandwidth" = @{
-        Video = @{
-            FFmpeg    = "libx264"
-            HandBrake = "x264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "libopus"
-            HandBrake = "opus"
-            Bitrate   = 64
-        }
-    }
-
-    "Future-Proof (AV1)" = @{
-        Video = @{
-            FFmpeg    = "svtav1"
-            HandBrake = "svt_av1"
-            Quality   = 35
-    }
-        Audio = @{
-            FFmpeg    = "libopus"
-            HandBrake = "opus"
-            Bitrate   = 128
-        }
-    }
-
-    "GPU Accelerated (NVIDIA H.264)" = @{
-        Video = @{
-            FFmpeg    = "h264_nvenc"
-            HandBrake = "nvenc_h264"
-            Quality   = 23
-    }
-        Audio = @{
-            FFmpeg    = "aac"
-            HandBrake = "av_aac"
-            Bitrate   = 128
-}
-    }
+if ([string]::IsNullOrWhiteSpace($json)) {
+    Write-Host "ERROR: JSON file is empty!" -ForegroundColor Red
+    return
 }
 
+# Convert JSON to PowerShell object
+$jsonObject = $json | ConvertFrom-Json
+
+# Convert to hashtable
+$profiles = ConvertTo-Hashtable $jsonObject
+
+ # DisplayEncoding  $profiles
 
 # 1 = Mono
 # 2 = Stereo
@@ -187,8 +247,9 @@ $audioOverride = @{
         Bitrate = 96
     }
 
-    "None" = @{}
+    "None" = @{
     }
+}
 
 
 $presets = [ordered]@{
@@ -201,6 +262,27 @@ $presets = [ordered]@{
     "Slow (Recommended)" = "slow"
     "Slower" = "slower"
     "Very Slow (Best Compression)" = "veryslow"
+}
+
+# SVT-AV1 presets
+$av1Presets = [ordered]@{
+    "Very Fast"       = "13"
+    "Fast"            = "10"
+    "Medium"          = "8"
+    "Balanced"        = "6"
+    "Slow"            = "4"
+    "Very Slow"       = "2"
+    "Slowest"         = "0"
+}
+
+# NVIDIA NVENC presets
+$nvencPresets = [ordered]@{
+    "Fast"       = "p1"
+    "Faster"     = "p2"
+    "Balanced"   = "p4"
+    "Medium"     = "p5"
+    "Slow"       = "p6"
+    "Very Slow"  = "p7"
 }
 
 $formHght = 850
@@ -267,11 +349,11 @@ $top = (3*$spacing) + $topstrt
 
 
 # ---------------------------------------------------------------
-# --- FFmpeg Encoding Check Box ---
+# --- Encoding Check Box ---
 # ===============================================================
 
 $CheckboxEnc, $label = Add-InputRow $form "" $top "checkbox"
-$CheckboxEnc.text = "FFmpeg Encoding Parameters"
+$CheckboxEnc.text = "Encoding Parameters"
 
 $CheckboxEnc.Appearance = [System.Windows.Forms.Appearance]::Button
 # $CheckboxEnc.FlatStyle = [System.Windows.Forms.FlatStyle]::Flat
@@ -288,7 +370,7 @@ $top = (4*$spacing) + $topstrt
 # ===============================================================
 
 $groupEnc = New-Object System.Windows.Forms.GroupBox
-$groupEnc.Text = "FFmpeg Encoding Parameters"
+$groupEnc.Text = "Encoding Parameters"
 $groupEnc.Location = New-Object Drawing.Point($labelleft,$top)
 $groupEnc.Size = New-Object Drawing.Size(920,130)
 Set-GroupBoxStyle -GroupBox $groupEnc -Mode $currentMode
@@ -324,8 +406,10 @@ $topgrp = (1*$spacing) + $topstrtgrp
 $comboBoxPreset , $labelPreset  = Add-InputRow $form  "Encoder Preset:"   $topgrp "combobox"
 $comboBoxPreset.Left = $global:labelLeft + $labelPreset.Width
 $comboBoxPreset.Size = New-Object System.Drawing.Size(230,30)
-$comboBoxPreset.Items.AddRange([string[]]$presets.Keys)
-$comboBoxPreset.SelectedItem = $DefaultPresetValue
+
+# $comboBoxPreset.Items.AddRange([string[]]$presets.Keys)
+# $comboBoxPreset.SelectedItem = $DefaultPresetValue
+
 
 # Label audio override
 $comboBoxAudio , $labelAudio  = Add-InputRow $form  "Audio Override:"   $topgrp "combobox"
@@ -432,6 +516,17 @@ $CheckboxEnc.Add_CheckedChanged({
     }
 })
 
+# Update preset list when profile or encoder changes
+$comboProfile.Add_SelectedIndexChanged({
+    Update-EncoderPresets
+})
+
+$comboBoxUsing.Add_SelectedIndexChanged({
+    Update-EncoderPresets
+})
+
+# Initialize preset list
+Update-EncoderPresets
 
 # ----------------------
 # Button Cancel Event
@@ -473,20 +568,69 @@ $btnStart.Add_Click({
     # --- Read inputs directly from GUI ---
     $videoDir			= $textboxVideoDir.Text.Trim()
     $global:destination		= $textboxDest.Text.Trim()
-    $global:videoQuality	    = $comboVidQual.SelectedItem.ToString().Trim()
     $global:maxConcurrentJobs	= [int]$textboxMaxJobs.Text
-    # $global:encoder		= $comboBoxUsing.SelectedItem
+
+    $global:encoder		= $comboBoxUsing.SelectedItem
+    Write-Host "Using Encoder:	    $global:encoder "
 
      # Get Encoding Profile delected
     $global:selectedEncodingProfile = $comboProfile.SelectedItem
     $global:encodingProfile = $profiles[$global:selectedEncodingProfile]
+    Write-Host Encoding Profile:    $global:selectedEncodingProfile
+    switch ($global:encoder) {
+	"Handbrake" {
+	    Write-Host Video:	    $global:encodingProfile.Video.HandBrake
+	    Write-Host Audio:	    $global:encodingProfile.Audio.HandBrake
+	}	
+	"FFmpeg" {
+	    Write-Host Video:	    $global:encodingProfile.Video.FFmpeg
+	    Write-Host Audio:	    $global:encodingProfile.Audio.FFmpeg
+	}
+    }	
+    Write-Host Encoder Bitrate:		$global:encodingProfile.Audio.Bitrate
+    Write-Host Encoder Video Quality:	$global:encodingProfile.Video.Quality
+
+    # Get video override selected
+    $global:videoQuality	    = $comboVidQual.SelectedItem.ToString().Trim()
+    Write-Host Video Quality override:	 $global:videoQuality
 
     # Get audio override selected
     $global:selectedAudioProfile = $comboBoxAudio.SelectedItem
     $global:audioProfile =$audioOverride[$global:selectedAudioProfile]
 
+    Write-Host Selected Audio Override:		$global:selectedAudioProfile
+    if ($selectedAudioProfile -ne "None") {
+	switch ($global:encoder) {
+	    "Handbrake" {
+		Write-Host Audio Override value:	$global:audioProfile.HandBrake
+	    }
+	    "FFmpeg" {
+		Write-Host   Audio Override value:	$global:audioProfile.FFmpeg
+	    }
+	}
+	Write-Host  Audio Override Channels:    $global:audioProfile.Channels
+	Write-Host  Audio Override Bitrate:	    $global:audioProfile.Bitrate
+    }
+
     # Get preset selected
-    $global:selectedPresetValue = $presets[$comboBoxPreset.SelectedItem]
+    # Choose preset collection
+
+     $videoSettings = $profiles[$global:selectedEncodingProfile].Video
+
+     $videnc = [string]$videoSettings[$global:encoder]
+
+    if ($videnc -match 'svt.?av1') {
+        $presetList = $av1Presets
+    }
+    elseif ($videnc -match 'nvenc') {
+	$presetList = $nvencPresets
+    }
+    else {
+        $presetList = $presets
+    }
+
+    $global:selectedPresetValue = $presetList[$comboBoxPreset.SelectedItem]
+    write-host "PresetValue:	    $global:selectedPresetValue"
 
     try {
 	$global:minFileSizeBytes = Convert-ToBytes $textboxMinSize.Text
@@ -494,38 +638,8 @@ $btnStart.Add_Click({
 	Write-Host "Error: $_"
 	return
     }
-    Write-Host "videoQuality: $global:videoQuality"
-    Write-Host "Using Encoder: $global:encoder "
-    Write-Host Selected Encoding Profile: $global:selectedEncodingProfile
-    switch ($encoder) {
-	"Handbrake" {
-	    Write-Host Video: $global:encodingProfile.Video.HandBrake
-	    Write-Host Audio: $global:encodingProfile.Audio.HandBrake
-	}	
-	"FFmpeg" {
-	    Write-Host Video: $global:encodingProfile.Video.FFmpeg
-	    Write-Host Audio: $global:encodingProfile.Audio.FFmpeg
-	}
-    }	
-   
-    Write-Host Encoder Bitrate: $global:encodingProfile.Audio.Bitrate
-    Write-Host Encoder Video Quality: $global:encodingProfile.Video.Quality
-    Write-Host Selected Audio Override Profile: $global:selectedAudioProfile
-    if ($selectedAudioProfile -ne "None") {
-	switch ($encoder) {
-	    "Handbrake" {
-		Write-Host Override Audio: $global:audioProfile.HandBrake
-	    }
-	    "FFmpeg" {
-		Write-Host  Override Audio: $global:audioProfile.FFmpeg
-	    }
-	}	
-    }
-    Write-Host  Override Audio Channels: $global:audioProfile.Channels
-    Write-Host  Override Audio Bitrate: $global:audioProfile.Bitrate
-    Write-Host "Min File Size: $global:minFileSizeBytes bytes"
-    Write-Host "Preset:  $global:selectedPresetValue"
-
+    Write-Host "Min File Size:		    $global:minFileSizeBytes bytes"
+    
     # --- Validation ---
     if ([string]::IsNullOrWhiteSpace($videoDir) -or -not (Test-Path $videoDir)) {
 	Show-Alert -Title "Invalid Video Directory" -Message "Please select a valid video directory."
@@ -542,7 +656,7 @@ $btnStart.Add_Click({
     if (-not (Test-Path $global:destination)) {
 	Show-Alert -Title "Invalid Destination Directory"-Message "Please select a valid destination directory."
             $form.DialogResult = [System.Windows.Forms.DialogResult]::None
-            return
+            retur
     }
      # Validate Video Quality only when a value was entered
     if (-not [string]::IsNullOrWhiteSpace($global:videoQuality) -and
@@ -562,7 +676,6 @@ $btnStart.Add_Click({
 	    return
 	}
     }
-    
 
    $settings = Import-Settings
 
@@ -690,7 +803,9 @@ $btnStart.Add_Click({
 		    $ffmpegPath,
 		    $mcebuddyCLI,
 		    $handBrakeCLI,
-		    $rootDir
+		    $rootDir,
+		    $debug,
+		    $debugVerbose
 	    )
 
 		$fastStatus     = "Queued"
@@ -719,7 +834,7 @@ $btnStart.Add_Click({
 			$encoderPath	= $ffmpegPath
 		    }
 		}	
-
+		
 		if (-not (Test-Path $encoderPath)) {
 		       return
 		}
@@ -751,9 +866,14 @@ $btnStart.Add_Click({
 		    }	
 		}
 
-		 # "DEBUG: Encoders -> Video=$videoEncoder, Audio=$audioEncoder, Bitrate=${audioBitrate}k, CRF=$videoQuality" |
-		 #   Out-File -FilePath $logFile -Append
-		  
+		if ($debug) {
+		  "DEBUG: Encoders -> Video=$videoEncoder, Audio=$audioEncoder, `
+			audioChannel=$audioChannels, audioBitrate=$audioBitrate, `
+			preset =  $selectedPresetValue Bitrate=${audioBitrate}k, `
+			CRF=$videoQuality" |
+		    Out-File -FilePath $logFile -Append
+		} 
+ 
 		Write-Output ([PSCustomObject]@{
 		    Folder        = $vidfilename
 		    FastStatus    = "Running..."
@@ -793,16 +913,19 @@ $btnStart.Add_Click({
 		    -AudioChannels $audioChannels `
 		    -Preset $selectedPresetValue 
 
-		"DEBUG: args -> $args" |
-		    Out-File -FilePath $logFile -Append
-		  
+		if ($debug) {
+		    "DEBUG: encoder -> $encoder profile -> $vidProfile args -> $args" |
+			Out-File -FilePath $logFile -Append
+		}
+
 		try {
 		    # -- ffmpeg Encode ---
 		    $fastStatus = "Running..."
 
 		     $ffmpegOutput = & $encoderPath @args 2>&1 
-		    # $ffmpegOutput | Out-File -FilePath $logFile -Encoding UTF8 -Append
-
+		     if ($debugVerbose) {
+			$ffmpegOutput | Out-File -FilePath $logFile -Append
+		    }
 		    if ($LASTEXITCODE -eq 0) {
 			$fastStatus = "Pass"
 			$status = "Success"
@@ -839,7 +962,9 @@ $btnStart.Add_Click({
 			    $global:ffmpegPath,
 			    $global:mcebuddyCLI,
 			    $global:handBrakeCLI,
-			    $rootDir
+			    $rootDir,
+			    $debug,
+			    $debugVerbose
 
 	} # end of while jobs
 
